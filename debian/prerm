@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# Usage: prerm remove|deconfigure|upgrade|failed-upgrade
+set -eu
+case "${1:-}" in
+	remove|deconfigure) ;;
+	*) exit 0 ;;
+esac
+label=com.blueberrypieos.login
+jobs=$(launchctl list)
+found=$(printf '%s\n' "$jobs" | awk -v id="$label" '$3 == id { print $3 }')
+if [ -n "$found" ]; then
+	launchctl unload "/System/Library/LaunchDaemons/$label.plist"
+fi

@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# Usage: postrm remove|purge|disappear
+set -eu
+case "${1:-}" in
+	remove|purge|disappear) ;;
+	*) exit 0 ;;
+esac
+state=/var/db/pie-login
+label=com.blueberrypieos.login
+tries=0
+while :; do
+	jobs=$(launchctl list)
+	found=$(printf '%s\n' "$jobs" | awk -v id="$label" '$3 == id { print $3 }')
+	[ -n "$found" ] || break
+	if [ "$tries" -eq 0 ] && [ -f "$state/plist" ]; then
+		launchctl unload "$state/plist" || true
+	fi
+	tries=$((tries + 1))
+	[ "$tries" -le 30 ] || exit 1
+	sleep 1
+done
+rm -f "$state/plist" "$state/plist.new"
+if [ -d "$state" ]; then
+	rmdir "$state"
+fi

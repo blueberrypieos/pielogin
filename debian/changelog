@@ -1,0 +1,25 @@
+pielogin (1) blueberry-pie-os; urgency=medium
+
+  * Start user sessions and provide a Wayland greeter.
+  * Complete logout during display service outages.
+  * Refresh login choices and prompt for a password at the greeter.
+  * Retry video group enrollment at each configuration.
+  * Run the installed manager between sessions after an upgrade.
+  * Allow thirty seconds for launchd to unload the job.
+  * Wait for the audit session to end before the next login.
+  * Direct Weston and seatd standard streams to /dev/null.
+  * Give each seatd socket a root-owned directory for the audit session.
+  * Require seatd and libseat 0.9.3+ds2-1 or later.
+  * Resume login when the last audit session process leaves.
+  * Require an eligible name in /etc/pie/login.conf for automatic login.
+  * Clear display access and keep stopping recorded sessions on restart.
+  * Reserve the leader PID during display cleanup and limit repeated logs.
+  * Set the session login name and keep the system hard core limit.
+  * Clean runtime trees as the user and restrict the seatd socket to its owner.
+  * Preserve shutdown signals across manager upgrades.
+  * Clear the PAM password and manage credentials for each login.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Tue, 15 Dec 2026 05:00:00 +0000
+
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors

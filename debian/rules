@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+
+include /usr/share/pietoolchain/rules.mk
+
+PIE_SYSROOT_DIRS += usr/share/wayland-protocols usr/share/pie-wayland-protocols
+
+install:
+	$(MAKE) -C $(SRCROOT) -j$(JOBS) CC="$(CC)" SYSROOT="$(SYSROOT)" \
+		CFLAGS='$(BASE_CFLAGS)' LDFLAGS='$(BASE_LDFLAGS)' \
+		O="$(OBJ)" DESTDIR="$(ROOT)" install
+	set -e; for script in postinst prerm postrm; do \
+		install -Dm755 debian/$$script $(ROOT)/DEBIAN/$$script; \
+	done
+
+.PHONY: install
