@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# Usage: preinst upgrade [previous-version]
+set -eu
+case "${1:-}" in
+	upgrade) ;;
+	*) exit 0 ;;
+esac
+[ -z "${DPKG_ROOT:-}" ] || exit 0
+plist=/System/Library/LaunchDaemons/com.blueberrypieos.login.plist
+state=/var/run/pie-login
+if [ -f "$plist" ] && [ ! -f "$state/plist" ]; then
+	mkdir -p "$state"
+	cp "$plist" "$state/plist.new"
+	mv "$state/plist.new" "$state/plist"
+fi

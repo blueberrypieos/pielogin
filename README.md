@@ -14,6 +14,11 @@ a home directory. The account must pass the account checks in
 list eligible names. Each package configuration adds eligible users to
 the video group. Add later users when creating their accounts.
 
+With `dpkg --root` and `--force-script-chrootless`, the package installs its
+files only. The image adds its users to the video group itself, and launchd
+loads the job at boot. Build a new image to replace version 1 in an image.
+Its scripts act on the build machine.
+
 The job waits for an eligible account. By default Weston runs the greeter
 as `_greeter` in the kiosk shell, even for a single eligible user.
 To enable automatic login, put one line in `/etc/pie/login.conf`.
@@ -28,6 +33,24 @@ unsafe files, including symbolic links and files writable by group or others.
 It reads the setting at the start of each login cycle. The image provides
 this file for its initial user. Package upgrades leave the setting alone.
 Remove the line to require a password at the next login.
+
+To set the language of the desktop, put one line in `/etc/pie/locale.conf`.
+
+```
+LANG=NAME
+```
+
+`NAME` is a directory in `/usr/share/locale`, or `C` or `POSIX`. The file
+follows the same rules as `login.conf`. The manager only reads it. It gives
+`LANG` to each session it starts, the greeter included. It uses `C.UTF-8`
+if the file is missing, unsafe or invalid, or if the locale is missing.
+A change takes effect at the next login.
+
+The greeter's Weston reads `/etc/pie/greeter-weston.ini`. Set the keyboard
+layout of the login screen there with `keymap_layout`. Package upgrades keep
+your changes. The manager uses `/usr/share/pie-login/greeter-weston.ini`
+if that file is missing or unsafe, or if not everyone may read it. Keep the
+`autolaunch` section. It starts the greeter.
 
 The manager checks the list every five seconds and after an invalid choice.
 It restarts login when the list changes.
@@ -74,6 +97,12 @@ records it in `/var/run/user/.pie-login` and subscribes to
 `/dev/auditsessions`. It watches for `AUE_SESSION_END` for that ID.
 The kernel sends this event when the last process leaves. A port
 reference can keep the session object alive after that point.
+
+The manager also writes the user ID as text to `/var/run/user/.session-user`,
+owned by root with mode `0644`. The sound service reads it. The file exists
+from the start of a user's session until the manager begins to end it. The
+greeter writes none. The manager removes a file left over from an earlier
+run when it starts and before each session, and tries again if that fails.
 
 If the event stream fails or display cleanup holds the leader PID,
 the manager checks the processes directly. It skips the exited leader

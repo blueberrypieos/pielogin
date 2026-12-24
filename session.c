@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Copyright (c) 2026 The Blueberry Pie OS Authors */
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <errno.h>
@@ -19,8 +20,9 @@ struct session {
     pid_t leader, audit, seat;
     int run, seat_dir, runtime, listener, gate, clear_required, recorded;
     int events, audit_done;
-    char path[64], seat_name[32], socket[sizeof(((struct sockaddr_un *)0)->sun_path)];
+    char path[64], locale[LOCALE_SIZE], seat_name[32], socket[sizeof(((struct sockaddr_un *)0)->sun_path)];
     const struct user *user;
+    const char *config;
 };
 
 int drop(const struct user *u)
@@ -91,17 +93,19 @@ static void leader(struct session *s, int report, int gate)
     if (setsid() < 0 || setlogin(u->id.name) || drop(u))
         _exit(1);
     char home[PATH_MAX + 6], user[NAME_SIZE + 6], logname[NAME_SIZE + 9];
-    char shell[PATH_MAX + 7], runtime[96], socket[sizeof("SEATD_SOCK=") + sizeof(s->socket)];
+    char shell[PATH_MAX + 7], locale[LOCALE_SIZE + 5], runtime[96], socket[sizeof("SEATD_SOCK=") + sizeof(s->socket)];
     snprintf(home, sizeof(home), "HOME=%s", u->home);
     snprintf(user, sizeof(user), "USER=%s", u->id.name);
     snprintf(logname, sizeof(logname), "LOGNAME=%s", u->id.name);
     snprintf(shell, sizeof(shell), "SHELL=%s", u->shell);
+    snprintf(locale, sizeof(locale), "LANG=%s", s->locale);
     snprintf(runtime, sizeof(runtime), "XDG_RUNTIME_DIR=%s", s->path);
     snprintf(socket, sizeof(socket), "SEATD_SOCK=%s", s->socket);
     char *env[] = { home, user, logname, shell, "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
-                    runtime, "LIBSEAT_BACKEND=seatd", socket, NULL };
-    char *args[] = { "/usr/bin/pie-weston", "--shell=kiosk-shell.so",
-                     "--config=/usr/share/pie-login/greeter-weston.ini", NULL };
+                    locale, runtime, "LIBSEAT_BACKEND=seatd", socket, NULL };
+    char config[sizeof("--config=") + sizeof(GREETER_CONF GREETER_DEFAULT)];
+    snprintf(config, sizeof(config), "--config=%s", s->config);
+    char *args[] = { "/usr/bin/pie-weston", "--shell=kiosk-shell.so", config, NULL };
     if (s->listener < 0)
         args[1] = NULL;
     if (chdir(u->home))
@@ -230,6 +234,35 @@ static int remove_record(void)
     return 0;
 }
 
+/* SESSION_USER names the user who is logged in, for services that serve only that user. */
+static const char fresh_user[] = SESSION_USER ".new";
+static int stale_user;
+
+static void withdraw_user(void)
+{
+    const char *names[] = { SESSION_USER, fresh_user };
+    stale_user = 0;
+    for (int i = 0; i < 2; ++i)
+        if (unlink(names[i]) && errno != ENOENT) {
+            stale_user = 1;
+            LOG_LIMITED("remove session user: %s\n", strerror(errno));
+        }
+}
+
+static void publish_user(uid_t uid)
+{
+    int fd = open(fresh_user, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+        int failed = dprintf(fd, "%u\n", (unsigned)uid) < 0 || fchmod(fd, 0644);
+        if (!close(fd) && !failed && !rename(fresh_user, SESSION_USER)) {
+            stale_user = 0;
+            return;
+        }
+    }
+    LOG_LIMITED("write session user: %s\n", strerror(errno));
+    withdraw_user();
+}
+
 static int clear_record(pid_t audit, pid_t pending, int display)
 {
     int64_t force = millis() + 5000;
@@ -262,6 +295,7 @@ static int clear_record(pid_t audit, pid_t pending, int display)
 
 int previous_session(void)
 {
+    withdraw_user();
     int display = display_authorize(0);
     int fd = open(SESSION_FILE, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) {
@@ -298,7 +332,7 @@ static int record_session(struct session *s)
     return 0;
 }
 
-static int start(struct session *s)
+static int start(struct session *s, int greeter)
 {
     if (start_leader(s)) {
         LOG_LIMITED("audit session startup failed\n");
@@ -331,6 +365,8 @@ static int start(struct session *s)
         return -1;
     }
     s->events = watch_audit();
+    if (!greeter && !stopping)
+        publish_user(s->user->uid);
     if (stopping || write(s->gate, s->socket, sizeof(s->socket)) != sizeof(s->socket))
         return -1;
     close(s->gate);
@@ -361,6 +397,7 @@ static void stop_audit(struct session *s, int pending)
 
 static pid_t finish(struct session *s)
 {
+    withdraw_user();
     if (s->gate >= 0)
         close(s->gate);
     if (s->listener >= 0) {
@@ -427,6 +464,9 @@ struct session_result run_session(const struct user *u, const struct users *user
     struct session s = { .user = u, .run = open_run(), .seat_dir = -1,
                          .runtime = -1, .listener = -1, .gate = -1, .events = -1 };
     snprintf(s.path, sizeof(s.path), "/var/run/user/%u", (unsigned)u->uid);
+    session_locale(s.locale);
+    s.config = users ? greeter_config() : GREETER_DEFAULT;
+    withdraw_user();
     int64_t begin = millis();
     int64_t refresh = begin + 5000;
     int rc = -1;
@@ -436,11 +476,13 @@ struct session_result run_session(const struct user *u, const struct users *user
     }
     if (users && (s.listener = listen_greeter()) < 0)
         goto done;
-    if (start(&s))
+    if (start(&s, users != NULL))
         goto done;
     fprintf(stderr, "pie-login: uid %u leader %d audit %d\n", (unsigned)u->uid, s.leader, s.audit);
     rc = 0;
     while (!stopping && !ended(s.leader) && !exited(&s.seat)) {
+        if (stale_user)
+            withdraw_user();
         if (audit_ended(&s.events, s.audit)) {
             s.audit_done = 1;
             break;

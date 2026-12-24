@@ -10,7 +10,13 @@
 
 #define RUN_DIR "/private/var/run"
 #define SESSION_FILE "/var/run/user/.pie-login"
+#define SESSION_USER "/var/run/user/.session-user"
 #define LOGIN_CONF "/etc/pie/login.conf"
+#define LOCALE_CONF "/etc/pie/locale.conf"
+#define LOCALE_DIR "/usr/share/locale"
+#define LOCALE_SIZE 64
+#define GREETER_CONF "/etc/pie/greeter-weston.ini"
+#define GREETER_DEFAULT "/usr/share/pie-login/greeter-weston.ini"
 
 #define LOG_LIMITED(...) do { \
     static int64_t next_log; \
@@ -46,6 +52,8 @@ struct session_result {
 
 extern volatile sig_atomic_t stopping;
 int manager_changed(void);
+void session_locale(char [LOCALE_SIZE]);
+const char *greeter_config(void);
 int eligible(const struct passwd *, struct user *);
 int load_users(struct users *);
 int same_user(const struct user *, const struct user *);

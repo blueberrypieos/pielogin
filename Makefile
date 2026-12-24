@@ -42,6 +42,7 @@ install: all
 	install -Dm755 $(O)/pie-greeter $(DESTDIR)/usr/libexec/pie-greeter
 	install -Dm644 launchd/com.blueberrypieos.login.plist $(DESTDIR)/System/Library/LaunchDaemons/com.blueberrypieos.login.plist
 	install -Dm644 greeter-weston.ini $(DESTDIR)/usr/share/pie-login/greeter-weston.ini
+	install -Dm644 greeter-weston.ini $(DESTDIR)/etc/pie/greeter-weston.ini
 	install -Dm644 pam/pie-login $(DESTDIR)/etc/pam.d/pie-login
 
 .PHONY: all install

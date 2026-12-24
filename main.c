@@ -63,23 +63,47 @@ static int runtime_base(void)
     return failed ? -1 : 0;
 }
 
-static int read_autologin(char name[NAME_SIZE])
+static int open_setting(const char *path)
 {
-    int fd = open(LOGIN_CONF, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0)
-        return errno == ENOENT ? 0 : -1;
+        return -1;
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid || (st.st_mode & 0022)) {
         close(fd);
+        errno = EPERM;
         return -1;
     }
+    return fd;
+}
+
+const char *greeter_config(void)
+{
+    int fd = open_setting(GREETER_CONF);
+    if (fd < 0) {
+        if (errno != ENOENT)
+            LOG_LIMITED("ignoring unsafe " GREETER_CONF "\n");
+        return GREETER_DEFAULT;
+    }
+    struct stat st;
+    int readable = !fstat(fd, &st) && (st.st_mode & S_IROTH);
+    close(fd);
+    if (!readable)
+        LOG_LIMITED("ignoring unreadable " GREETER_CONF "\n");
+    return readable ? GREETER_CONF : GREETER_DEFAULT;
+}
+
+static int read_setting(const char *path, const char *prefix, char *value, size_t max)
+{
+    int fd = open_setting(path);
+    if (fd < 0)
+        return errno == ENOENT ? 0 : -1;
     FILE *file = fdopen(fd, "r");
     if (!file) {
         close(fd);
         return -1;
     }
-    const char prefix[] = "autologin=";
-    size_t key = sizeof(prefix) - 1;
+    size_t key = strlen(prefix);
     char *line = NULL;
     size_t size = 0;
     int found = 0;
@@ -89,10 +113,10 @@ static int read_autologin(char name[NAME_SIZE])
             line[--n] = 0;
         if (!n || line[0] == '#')
             continue;
-        if (found || (size_t)n <= key || (size_t)n >= key + NAME_SIZE ||
+        if (found || (size_t)n <= key || (size_t)n >= key + max ||
             memchr(line, 0, n) || strncmp(line, prefix, key))
             break;
-        strcpy(name, line + key);
+        strcpy(value, line + key);
         found = 1;
     }
     free(line);
@@ -100,10 +124,38 @@ static int read_autologin(char name[NAME_SIZE])
     return fclose(file) || failed ? -1 : found;
 }
 
+static int locale_name(const char *name)
+{
+    static const char other[] = "_.@-";
+    if (*name == '.' || *name == '-')
+        return 0;
+    for (; *name; ++name)
+        if (!(*name >= 'a' && *name <= 'z') && !(*name >= 'A' && *name <= 'Z') &&
+            !(*name >= '0' && *name <= '9') && !strchr(other, *name))
+            return 0;
+    return 1;
+}
+
+void session_locale(char name[LOCALE_SIZE])
+{
+    char path[sizeof(LOCALE_DIR "//LC_CTYPE") + LOCALE_SIZE];
+    int found = read_setting(LOCALE_CONF, "LANG=", name, LOCALE_SIZE);
+    if (found == 1 && locale_name(name)) {
+        if (!strcmp(name, "C") || !strcmp(name, "POSIX"))
+            return;
+        snprintf(path, sizeof(path), LOCALE_DIR "/%s/LC_CTYPE", name);
+        if (!access(path, R_OK))
+            return;
+    }
+    if (found)
+        LOG_LIMITED("ignoring " LOCALE_CONF ", using C.UTF-8\n");
+    strcpy(name, "C.UTF-8");
+}
+
 static const struct user *autologin(const struct users *users)
 {
     char name[NAME_SIZE];
-    int found = read_autologin(name);
+    int found = read_setting(LOGIN_CONF, "autologin=", name, sizeof(name));
     if (found < 0)
         LOG_LIMITED("ignoring unsafe or invalid " LOGIN_CONF "\n");
     if (found != 1)

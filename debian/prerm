@@ -7,9 +7,18 @@ case "${1:-}" in
 	remove|deconfigure) ;;
 	*) exit 0 ;;
 esac
+[ -z "${DPKG_ROOT:-}" ] || exit 0
 label=com.blueberrypieos.login
+plist=/System/Library/LaunchDaemons/$label.plist
+state=/var/run/pie-login
 jobs=$(launchctl list)
 found=$(printf '%s\n' "$jobs" | awk -v id="$label" '$3 == id { print $3 }')
 if [ -n "$found" ]; then
-	launchctl unload "/System/Library/LaunchDaemons/$label.plist"
+	mkdir -p "$state"
+	if [ ! -f "$state/plist" ]; then
+		cp "$plist" "$state/plist.new"
+		mv "$state/plist.new" "$state/plist"
+	fi
+	launchctl unload "$plist"
+	touch "$state/stopping"
 fi

@@ -5,14 +5,15 @@
 set -eu
 label=com.blueberrypieos.login
 plist=/System/Library/LaunchDaemons/$label.plist
-state=/var/db/pie-login
+state=/var/run/pie-login
+old=/var/db/pie-login
 
 case "${1:-}" in
 	configure|abort-remove|abort-deconfigure|abort-upgrade) ;;
 	*) exit 0 ;;
 esac
+[ -z "${DPKG_ROOT:-}" ] || exit 0
 
-mkdir -p "$state"
 if [ "$1" = configure ]; then
 	users=$(/usr/libexec/pie-login --list-users)
 	printf '%s\n' "$users" | while IFS= read -r name; do
@@ -30,29 +31,42 @@ registered()
 	jobs=$(launchctl list)
 	found=$(printf '%s\n' "$jobs" | awk -v id="$label" '$3 == id { print $3 }')
 }
-registered
-if [ -n "$found" ] && [ "$1" = configure ]; then
-	current=$(cat "$plist" && echo .)
-	old=
-	if [ -f "$state/plist" ]; then
-		old=$(cat "$state/plist" && echo .)
-	fi
-	if [ "$current" != "$old" ]; then
-		launchctl unload "$plist"
-		tries=0
+wait_stopped()
+{
+	tries=0
+	registered
+	while [ -n "$found" ]; do
+		tries=$((tries + 1))
+		[ "$tries" -le 30 ] || exit 1
+		sleep 1
 		registered
-		while [ -n "$found" ]; do
-			tries=$((tries + 1))
-			[ "$tries" -le 30 ] || exit 1
-			sleep 1
-			registered
-		done
-	fi
+	done
+}
+unchanged()
+{
+	[ -f "$state/plist" ] || return 0
+	loaded=$(cat "$state/plist" && echo .)
+	current=$(cat "$plist" && echo .)
+	[ "$loaded" = "$current" ]
+}
+registered
+if [ -n "$found" ] && [ -e "$state/stopping" ]; then
+	wait_stopped
+fi
+if [ -n "$found" ] && [ "$1" = configure ] && ! unchanged; then
+	launchctl unload "$plist"
+	touch "$state/stopping"
+	wait_stopped
 fi
 if [ -z "$found" ]; then
+	rm -f "$state/stopping" "$state/plist"
 	launchctl load "$plist"
 	registered
 	[ -n "$found" ] || exit 1
 fi
-cp "$plist" "$state/plist.new"
-mv "$state/plist.new" "$state/plist"
+if unchanged; then
+	rm -f "$state/plist" "$state/plist.new"
+	[ ! -d "$state" ] || rmdir "$state"
+fi
+rm -f "$old/plist" "$old/plist.new"
+[ ! -d "$old" ] || rmdir "$old"

@@ -7,7 +7,9 @@ case "${1:-}" in
 	remove|purge|disappear) ;;
 	*) exit 0 ;;
 esac
-state=/var/db/pie-login
+[ -z "${DPKG_ROOT:-}" ] || exit 0
+state=/var/run/pie-login
+old=/var/db/pie-login
 label=com.blueberrypieos.login
 tries=0
 while :; do
@@ -21,7 +23,7 @@ while :; do
 	[ "$tries" -le 30 ] || exit 1
 	sleep 1
 done
-rm -f "$state/plist" "$state/plist.new"
-if [ -d "$state" ]; then
-	rmdir "$state"
-fi
+rm -f "$state/plist" "$state/plist.new" "$state/stopping" "$old/plist" "$old/plist.new"
+for dir in "$state" "$old"; do
+	[ ! -d "$dir" ] || rmdir "$dir"
+done

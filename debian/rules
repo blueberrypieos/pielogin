@@ -10,7 +10,7 @@ install:
 	$(MAKE) -C $(SRCROOT) -j$(JOBS) CC="$(CC)" SYSROOT="$(SYSROOT)" \
 		CFLAGS='$(BASE_CFLAGS)' LDFLAGS='$(BASE_LDFLAGS)' \
 		O="$(OBJ)" DESTDIR="$(ROOT)" install
-	set -e; for script in postinst prerm postrm; do \
+	set -e; for script in preinst postinst prerm postrm; do \
 		install -Dm755 debian/$$script $(ROOT)/DEBIAN/$$script; \
 	done
 
